@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# IDE / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 数据与实验产物（体积大，不入库；用 prepare_multiscale.py 重新生成）
+data/
+garage/*
+!garage/*.json
+
+# 运行期产物
+webapp/traffic_pred.db
+webapp/traffic_pred.db-journal
+webapp/logs/

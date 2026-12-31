@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>跨尺度交通流量预测 · 可视化仿真系统</title>
+<style>
+  :root{
+    --bg:#0f172a; --panel:#16213c; --line:#243252; --text:#e6edf7;
+    --muted:#8ea2c4; --accent:#3b82f6; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Microsoft YaHei","Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+  header{display:flex;align-items:center;justify-content:space-between;padding:14px 22px;
+    border-bottom:1px solid var(--line);background:#111c33}
+  header h1{font-size:17px;margin:0;font-weight:600}
+  header .sub{color:var(--muted);font-size:12px}
+  .layout{display:flex;min-height:calc(100vh - 58px)}
+  nav{width:184px;border-right:1px solid var(--line);padding:14px 10px;background:#121d34}
+  nav button{display:block;width:100%;text-align:left;margin-bottom:8px;padding:10px 12px;
+    background:transparent;border:1px solid transparent;color:var(--muted);border-radius:8px;
+    cursor:pointer;font-size:13px}
+  nav button:hover{background:#1b2947;color:var(--text)}
+  nav button.active{background:#1d3a6b;border-color:#2f5fa8;color:#fff;font-weight:600}
+  main{flex:1;padding:18px 22px;overflow:auto}
+  .panel{display:none}
+  .panel.active{display:block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+  .card h3{margin:0 0 12px;font-size:14px;font-weight:600;color:#cfe0ff}
+  .row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:12px;color:var(--muted)}
+  input,select{background:#0e1730;border:1px solid var(--line);color:var(--text);
+    padding:7px 9px;border-radius:7px;font-size:13px;min-width:96px}
+  button.primary{background:var(--accent);border:none;color:#fff;padding:9px 18px;border-radius:8px;
+    cursor:pointer;font-size:13px;font-weight:600}
+  button.primary:hover{background:#2f6fd0}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--muted);
+    padding:7px 12px;border-radius:7px;cursor:pointer;font-size:12px}
+  button.ghost:hover{color:var(--text);border-color:#3a4d78}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:500}
+  tr:hover td{background:#1a2744}
+  .tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px}
+  .tag.running{background:#3b2f10;color:var(--warn)}
+  .tag.finished{background:#10331f;color:var(--ok)}
+  .tag.failed{background:#3a1414;color:var(--err)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  canvas{width:100%;height:200px;display:block}
+  pre.log{background:#0b1224;border:1px solid var(--line);border-radius:8px;padding:10px;
+    font-size:11.5px;line-height:1.5;color:#9fb3d4;max-height:190px;overflow:auto;margin:0;
+    white-space:pre-wrap}
+  .hint{color:var(--muted);font-size:12px;line-height:1.7}
+  .chart-title{font-size:12.5px;color:#cfe0ff;margin:0 0 6px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>跨尺度时空特征交互融合 · 交通流量预测可视化仿真系统</h1>
+    <div class="sub" id="subline">U-STCFIF / h-d-w 三尺度 / PyTorch</div>
+  </div>
+  <div class="sub" id="clock"></div>
+</header>
+
+<div class="layout">
+  <nav>
+    <button data-tab="rules" class="active">切片规则</button>
+    <button data-tab="train">训练控制</button>
+    <button data-tab="monitor">训练监控</button>
+    <button data-tab="predict">预测展示</button>
+    <button data-tab="history">历史回溯</button>
+  </nav>
+
+  <main>
+    <!-- 切片规则 -->
+    <section class="panel active" id="panel-rules">
+      <div class="card">
+        <h3>已有切片规则</h3>
+        <table id="ruleTable">
+          <thead><tr><th>ID</th><th>规则名</th><th>数据集</th><th>T</th><th>D</th><th>W</th>
+            <th>缺失率阈值</th><th>数据目录</th><th>操作</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3>新增切片规则</h3>
+        <div class="row">
+          <div class="field"><label>规则名</label><input id="r_name" placeholder="如 PEMS08_T12_D2_W2"></div>
+          <div class="field"><label>数据集</label>
+            <select id="r_dataset"><option>PEMS08</option><option>PEMS04</option></select></div>
+          <div class="field"><label>T（窗口长度）</label><input id="r_seq" type="number" value="12"></div>
+          <div class="field"><label>H（预测步数）</label><input id="r_pred" type="number" value="12"></div>
+          <div class="field"><label>D（天尺度）</label><input id="r_day" type="number" value="3"></div>
+          <div class="field"><label>W（周尺度）</label><input id="r_week" type="number" value="1"></div>
+          <div class="field"><label>缺失率阈值</label><input id="r_thr" type="number" step="0.01" value="0.05"></div>
+          <div class="field"><label>时间特征</label>
+            <select id="r_feat"><option value="tod">tod</option><option value="tod_dow">tod_dow</option></select></div>
+          <button class="primary" onclick="addRule()">新增规则</button>
+        </div>
+        <p class="hint">新增规则后点击表格中的「生成数据」，按该规则重新执行清洗与 h/d/w 切片。</p>
+      </div>
+    </section>
+
+    <!-- 训练控制 -->
+    <section class="panel" id="panel-train">
+      <div class="card">
+        <h3>模型参数配置</h3>
+        <div class="row">
+          <div class="field"><label>切片规则</label><select id="t_rule"></select></div>
+          <div class="field"><label>实验变体</label>
+            <select id="t_variant">
+              <option value="full">full（完整模型）</option>
+              <option value="no_week">no_week（去周尺度）</option>
+              <option value="no_day">no_day（去天尺度）</option>
+              <option value="no_cross">no_cross（去跨尺度注意力）</option>
+              <option value="add_fusion">add_fusion（加法融合）</option>
+            </select></div>
+          <div class="field"><label>epochs</label><input id="t_epochs" type="number" value="30"></div>
+          <div class="field"><label>batch_size</label><input id="t_bs" type="number" value="16"></div>
+          <div class="field"><label>learning_rate</label><input id="t_lr" type="number" step="0.0005" value="0.002"></div>
+          <div class="field"><label>nhid</label><input id="t_nhid" type="number" value="32"></div>
+          <div class="field"><label>dropout</label><input id="t_dropout" type="number" step="0.05" value="0.3"></div>
+          <div class="field"><label>device</label>
+            <select id="t_device"><option>cuda:0</option><option>cpu</option></select></div>
+          <div class="field"><label>AMP</label>
+            <select id="t_amp"><option value="1">开启</option><option value="0">关闭</option></select></div>
+          <button class="primary" id="startBtn" onclick="startTrain()">start</button>
+          <button class="ghost" onclick="stopTrain()">停止</button>
+        </div>
+        <p class="hint" id="trainHint">单击 start 启动训练；训练指标与预测结果会自动写入数据库。</p>
+      </div>
+      <div class="card">
+        <h3>运行日志</h3>
+        <pre class="log" id="trainLog">（尚未启动）</pre>
+      </div>
+    </section>
+
+    <!-- 训练监控 -->
+    <section class="panel" id="panel-monitor">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div class="field"><label>训练任务</label><select id="m_run" onchange="loadMonitor()"></select></div>
+          <div class="hint" id="m_summary"></div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h3 class="chart-title">损失曲线</h3><canvas id="c_loss"></canvas></div>
+        <div class="card"><h3 class="chart-title">MAPE 曲线</h3><canvas id="c_mape"></canvas></div>
+        <div class="card"><h3 class="chart-title">RMSE 曲线</h3><canvas id="c_rmse"></canvas></div>
+        <div class="card"><h3 class="chart-title">每轮耗时（秒）</h3><canvas id="c_time"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>逐轮指标</h3>
+        <table id="metricTable">
+          <thead><tr><th>epoch</th><th>train_loss</th><th>train_mape</th><th>train_rmse</th>
+            <th>valid_loss</th><th>valid_mape</th><th>valid_rmse</th><th>耗时(s)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 预测展示 -->
+    <section class="panel" id="panel-predict">
+      <div class="card">
+        <div class="row">
+          <div class="field"><label>训练任务</label><select id="p_run" onchange="loadPredict()"></select></div>
+          <div class="field"><label>节点</label><select id="p_node" onchange="loadPredict()"></select></div>
+          <button class="ghost" onclick="loadPredict()">刷新</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3 class="chart-title">测试集连续样本预测（第 1 步 / 5 分钟）</h3>
+        <canvas id="c_pred" style="height:260px"></canvas>
+      </div>
+      <div class="card">
+        <h3>多步预测指标</h3>
+        <table id="testTable">
+          <thead><tr><th>步长</th><th>MAE</th><th>MAPE</th><th>RMSE</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 历史回溯 -->
+    <section class="panel" id="panel-history">
+      <div class="card">
+        <h3>历史训练记录</h3>
+        <table id="runTable">
+          <thead><tr><th>run_id</th><th>数据集</th><th>变体</th><th>状态</th><th>最优轮</th>
+            <th>valid_loss</th><th>MAE</th><th>MAPE</th><th>RMSE</th><th>开始时间</th><th>操作</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt = (v, d = 4) => (v === null || v === undefined) ? '-' : Number(v).toFixed(d);
+
+document.querySelectorAll('nav button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    $('#panel-' + btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'monitor') loadMonitor();
+    if (btn.dataset.tab === 'predict') loadPredict();
+    if (btn.dataset.tab === 'history') loadRuns();
+    if (btn.dataset.tab === 'rules') loadRules();
+    if (btn.dataset.tab === 'train') loadRules();
+  };
+});
+
+async function api(url, opt) {
+  const res = await fetch(url, opt);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+/* ---------------- 图表 ---------------- */
+function drawChart(canvas, series, opts = {}) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth || 480, H = canvas.clientHeight || 200;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const pad = {l: 54, r: 14, t: 22, b: 26};
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  let xs = [], ys = [];
+  series.forEach(s => s.data.forEach(p => { xs.push(p.x); ys.push(p.y); }));
+  if (!xs.length) {
+    ctx.fillStyle = '#8ea2c4'; ctx.font = '12px sans-serif';
+    ctx.fillText('暂无数据', pad.l, H / 2); return;
+  }
+  let minX = Math.min(...xs), maxX = Math.max(...xs);
+  let minY = Math.min(...ys), maxY = Math.max(...ys);
+  if (maxY === minY) { maxY += 1; minY -= 1; }
+  const padY = (maxY - minY) * 0.08; minY -= padY; maxY += padY;
+  const px = x => pad.l + (maxX === minX ? iw / 2 : (x - minX) / (maxX - minX) * iw);
+  const py = y => pad.t + ih - (y - minY) / (maxY - minY) * ih;
+
+  ctx.strokeStyle = '#243252'; ctx.lineWidth = 1;
+  ctx.fillStyle = '#8ea2c4'; ctx.font = '11px sans-serif';
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + ih * i / 4;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + iw, y); ctx.stroke();
+    const val = maxY - (maxY - minY) * i / 4;
+    ctx.fillText(val.toFixed(val > 100 ? 0 : 3), 6, y + 4);
+  }
+  for (let i = 0; i <= 4; i++) {
+    const x = pad.l + iw * i / 4;
+    const val = minX + (maxX - minX) * i / 4;
+    ctx.fillText(String(Math.round(val)), x - 8, H - 8);
+  }
+  series.forEach(s => {
+    ctx.strokeStyle = s.color; ctx.lineWidth = 1.8; ctx.beginPath();
+    s.data.forEach((p, i) => { const X = px(p.x), Y = py(p.y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+    ctx.stroke();
+  });
+  let lx = pad.l + 4;
+  series.forEach(s => {
+    ctx.fillStyle = s.color; ctx.fillRect(lx, 6, 10, 3);
+    ctx.fillStyle = '#cfe0ff'; ctx.font = '11px sans-serif';
+    ctx.fillText(s.name, lx + 14, 11); lx += ctx.measureText(s.name).width + 34;
+  });
+}
+
+const COLORS = {train: '#3b82f6', valid: '#f59e0b', true: '#22c55e', pred: '#ef4444'};
+
+/* ---------------- 切片规则 ---------------- */
+async function loadRules() {
+  const rules = await api('/api/rules');
+  const tb = $('#ruleTable tbody'); tb.innerHTML = '';
+  rules.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${r.id}</td><td>${r.name}</td><td>${r.dataset}</td>
+      <td>${r.seq_len}</td><td>${r.day_lag}</td><td>${r.week_lag}</td>
+      <td>${r.missing_thr}</td><td>${r.data_dir || '<span style="color:#f59e0b">未生成</span>'}</td>
+      <td><button class="ghost" onclick="prepareRule(${r.id})">生成数据</button></td>`;
+    tb.appendChild(tr);
+  });
+  const sel = $('#t_rule'); const cur = sel.value;
+  sel.innerHTML = rules.filter(r => r.data_dir)
+    .map(r => `<option value="${r.id}">#${r.id} ${r.name}</option>`).join('');
+  if (cur) sel.value = cur;
+}
+
+async function addRule() {
+  const body = {
+    name: $('#r_name').value.trim(), dataset: $('#r_dataset').value,
+    seq_len: +$('#r_seq').value, pred_len: +$('#r_pred').value,
+    day_lag: +$('#r_day').value, week_lag: +$('#r_week').value,
+    missing_thr: +$('#r_thr').value, time_feat: $('#r_feat').value
+  };
+  if (!body.name) { alert('请填写规则名'); return; }
+  try { await api('/api/rules', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify(body)}); loadRules(); }
+  catch (e) { alert(e.message); }
+}
+
+async function prepareRule(id) {
+  try {
+    await api(`/api/rules/${id}/prepare`, {method: 'POST'});
+    const t = setInterval(async () => {
+      const s = await api(`/api/rules/${id}/prepare/status`);
+      $('#subline').textContent = `规则 #${id} 切片状态：${s.status}`;
+      if (s.status !== 'running') { clearInterval(t); loadRules(); }
+    }, 2000);
+  } catch (e) { alert(e.message); }
+}
+
+/* ---------------- 训练 ---------------- */
+let currentRun = null;
+
+async function startTrain() {
+  const body = {
+    rule_id: +$('#t_rule').value, variant: $('#t_variant').value,
+    epochs: +$('#t_epochs').value, batch_size: +$('#t_bs').value,
+    learning_rate: +$('#t_lr').value, nhid: +$('#t_nhid').value,
+    dropout: +$('#t_dropout').value, device: $('#t_device').value,
+    amp: $('#t_amp').value === '1'
+  };
+  if (!body.rule_id) { alert('请先选择已生成数据的切片规则'); return; }
+  try {
+    const r = await api('/api/train/start', {method: 'POST',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    currentRun = r.run_id;
+    $('#trainHint').textContent = `已启动 run_id=${r.run_id}，模型保存在 ${r.save_path}`;
+    pollTrain();
+  } catch (e) { alert(e.message); }
+}
+
+async function stopTrain() {
+  if (!currentRun) return;
+  await api(`/api/train/stop/${currentRun}`, {method: 'POST'});
+}
+
+async function pollTrain() {
+  if (!currentRun) return;
+  try {
+    const d = await api(`/api/runs/${currentRun}`);
+    $('#trainLog').textContent = d.log_tail || '（等待输出…）';
+    $('#subline').textContent = `run #${currentRun} · ${d.run.status} · epoch ${d.metrics.length}`;
+    if (d.run.status === 'running') setTimeout(pollTrain, 3000);
+  } catch (e) { setTimeout(pollTrain, 5000); }
+}
+
+/* ---------------- 监控 ---------------- */
+async function loadRuns() {
+  const runs = await api('/api/runs');
+  ['#m_run', '#p_run'].forEach(sel => {
+    const el = $(sel); const cur = el.value;
+    el.innerHTML = runs.map(r =>
+      `<option value="${r.id}">#${r.id} ${r.dataset} ${r.variant} [${r.status}]</option>`).join('');
+    if (cur) el.value = cur;
+  });
+  const tb = $('#runTable tbody'); tb.innerHTML = '';
+  runs.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${r.id}</td><td>${r.dataset}</td><td>${r.variant}</td>
+      <td><span class="tag ${r.status}">${r.status}</span></td>
+      <td>${r.best_epoch ?? '-'}</td><td>${fmt(r.best_valid_loss)}</td>
+      <td>${fmt(r.test_mae)}</td><td>${fmt(r.test_mape)}</td><td>${fmt(r.test_rmse)}</td>
+      <td>${r.started_at || '-'}</td>
+      <td><button class="ghost" onclick="jump(${r.id},'monitor')">监控</button>
+          <button class="ghost" onclick="jump(${r.id},'predict')">预测</button></td>`;
+    tb.appendChild(tr);
+  });
+  if (runs.length && !$('#m_run').value) $('#m_run').value = runs[0].id;
+}
+
+function jump(id, tab) {
+  document.querySelector(`nav button[data-tab="${tab}"]`).click();
+  setTimeout(() => {
+    if (tab === 'monitor') { $('#m_run').value = id; loadMonitor(); }
+    else { $('#p_run').value = id; loadPredict(); }
+  }, 60);
+}
+
+async function loadMonitor() {
+  const id = $('#m_run').value;
+  if (!id) return;
+  const d = await api(`/api/runs/${id}`);
+  const ms = d.metrics;
+  drawChart($('#c_loss'), [
+    {name: 'train_loss', color: COLORS.train, data: ms.map(m => ({x: m.epoch, y: m.train_loss}))},
+    {name: 'valid_loss', color: COLORS.valid, data: ms.map(m => ({x: m.epoch, y: m.valid_loss}))}
+  ]);
+  drawChart($('#c_mape'), [
+    {name: 'train_mape', color: COLORS.train, data: ms.map(m => ({x: m.epoch, y: m.train_mape}))},
+    {name: 'valid_mape', color: COLORS.valid, data: ms.map(m => ({x: m.epoch, y: m.valid_mape}))}
+  ]);
+  drawChart($('#c_rmse'), [
+    {name: 'train_rmse', color: COLORS.train, data: ms.map(m => ({x: m.epoch, y: m.train_rmse}))},
+    {name: 'valid_rmse', color: COLORS.valid, data: ms.map(m => ({x: m.epoch, y: m.valid_rmse}))}
+  ]);
+  drawChart($('#c_time'), [
+    {name: 'epoch_time(s)', color: '#a855f7', data: ms.map(m => ({x: m.epoch, y: m.epoch_time}))}
+  ]);
+  $('#m_summary').textContent =
+    `状态 ${d.run.status} · 最优轮 ${d.run.best_epoch ?? '-'} · valid_loss ${fmt(d.run.best_valid_loss)}`;
+  const tb = $('#metricTable tbody'); tb.innerHTML = ms.map(m =>
+    `<tr><td>${m.epoch}</td><td>${fmt(m.train_loss)}</td><td>${fmt(m.train_mape)}</td>
+     <td>${fmt(m.train_rmse)}</td><td>${fmt(m.valid_loss)}</td><td>${fmt(m.valid_mape)}</td>
+     <td>${fmt(m.valid_rmse)}</td><td>${fmt(m.epoch_time, 1)}</td></tr>`).join('');
+}
+
+/* ---------------- 预测 ---------------- */
+async function loadPredict() {
+  const id = $('#p_run').value;
+  if (!id) return;
+  const d = await api(`/api/runs/${id}`);
+  const nodeSel = $('#p_node'); const cur = nodeSel.value;
+  nodeSel.innerHTML = d.nodes.map(n => `<option value="${n}">节点 ${n}</option>`).join('');
+  if (cur && d.nodes.includes(+cur)) nodeSel.value = cur;
+
+  const tb = $('#testTable tbody');
+  tb.innerHTML = d.test_metrics.map(t =>
+    `<tr><td>${t.horizon}</td><td>${fmt(t.mae)}</td><td>${fmt(t.mape)}</td>
+     <td>${fmt(t.rmse)}</td></tr>`).join('') || '<tr><td colspan="4">尚未产生测试结果</td></tr>';
+
+  const node = nodeSel.value || 0;
+  const p = await api(`/api/runs/${id}/prediction?node=${node}&limit=96`);
+  drawChart($('#c_pred'), [
+    {name: '真实值', color: COLORS.true, data: p.rows.map(r => ({x: r.sample_idx, y: r.y_true}))},
+    {name: '预测值', color: COLORS.pred, data: p.rows.map(r => ({x: r.sample_idx, y: r.y_pred}))}
+  ]);
+}
+
+/* ---------------- 初始化 ---------------- */
+async function boot() {
+  await loadRules();
+  await loadRuns();
+  setInterval(() => { $('#clock').textContent = new Date().toLocaleString('zh-CN'); }, 1000);
+  setInterval(() => {
+    if ($('#panel-history').classList.contains('active')) loadRuns();
+    if ($('#panel-monitor').classList.contains('active')) loadMonitor();
+  }, 5000);
+}
+boot();
+</script>
+</body>
+</html>
